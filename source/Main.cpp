@@ -7,6 +7,7 @@
 #include <CTheScripts.h>
 #include <CHudColours.h>
 #include <CGenericGameStorage.h>
+#include <CStats.h>
 
 #include <cstdio>
 #include <cstring>
@@ -307,11 +308,18 @@ struct AchievementsPlugin {
         ResetAchievementState();
     }
 
+    static bool UnlocksBlocked() {
+        if constexpr (kAchSetId == 0)
+            return CStats::GetStatValue(STAT_TIMES_CHEATED) > 0.0f;
+        return false;
+    }
+
     void OnProcess() {
         if (!m_initialized) {
+            const bool blocked = UnlocksBlocked();
             for (int i = 0; i < kAchCount; i++) {
                 m_unlocked[i] = GetSaved(i);
-                if (m_unlocked[i]) continue;
+                if (m_unlocked[i] || blocked) continue;
                 try { if (kAch[i].check()) { m_unlocked[i] = true; SetSaved(i); } } catch (...) {}
             }
             m_initialized = true;
@@ -321,6 +329,7 @@ struct AchievementsPlugin {
         if (GetTickCount64() - m_lastPollTick < 500) return;
         m_lastPollTick = GetTickCount64();
 
+        if (UnlocksBlocked()) return;
         for (int i = 0; i < kAchCount; i++) {
             if (m_unlocked[i]) continue;
             try {
