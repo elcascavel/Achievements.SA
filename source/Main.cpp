@@ -287,7 +287,6 @@ static void OnDraw() {
 
 struct AchievementsPlugin {
     bool   m_initialized  = false;
-    ULONGLONG m_lastPollTick = 0;
     bool   m_unlocked[kAchCount] = {};
 
     AchievementsPlugin() {
@@ -350,11 +349,7 @@ struct AchievementsPlugin {
                 try { if (kAch[i].check()) { m_unlocked[i] = true; SetSaved(i); } } catch (...) {}
             }
             m_initialized = true;
-            m_lastPollTick = GetTickCount64();
         }
-
-        if (GetTickCount64() - m_lastPollTick < 500) return;
-        m_lastPollTick = GetTickCount64();
 
         if (UnlocksBlocked()) return;
         for (int i = 0; i < kAchCount; i++) {
