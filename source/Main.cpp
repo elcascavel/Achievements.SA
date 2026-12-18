@@ -6,7 +6,10 @@
 #include <CAudioEngine.h>
 #include <CTheScripts.h>
 #include <CHudColours.h>
+#include <CGenericGameStorage.h>
 
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <queue>
 
@@ -33,16 +36,75 @@ static constexpr float kMinTextW     = 30.0f;
 int g_achTxdSlot = -1;
 static CSprite2d s_iconSprite;
 
-static constexpr int kGlobalWords = (kAchCount + 31) / 32;
+static constexpr int kSaveWords       = (kAchCount + 31) / 32;
+static constexpr int kLegacyGlobalBase = 7800;
+static constexpr uintptr_t kCallGenericSave = 0x619081;
+static constexpr uintptr_t kCallGenericLoad = 0x53C70B;
 
-static bool GetSaved(int i) {
-    auto& word = *reinterpret_cast<uint32_t*>(CTheScripts::ScriptSpace + (kGlobalBase + i / 32) * 4);
-    return (word >> (i % 32)) & 1u;
+struct AchSaveData {
+    char     magic[4];
+    uint32_t setId;
+    uint32_t count;
+    uint32_t bits[kSaveWords];
+    int32_t  counters[kAchCounters];
+};
+
+static AchSaveData s_save;
+static bool        s_justLoaded = false;
+
+static void ClearSaveData() {
+    memset(&s_save, 0, sizeof(s_save));
+    memcpy(s_save.magic, "ACH1", 4);
+    s_save.setId = kAchSetId;
+    s_save.count = kAchCount;
 }
 
-static void SetSaved(int i) {
-    auto& word = *reinterpret_cast<uint32_t*>(CTheScripts::ScriptSpace + (kGlobalBase + i / 32) * 4);
-    word |= 1u << (i % 32);
+static bool GetSaved(int i) { return (s_save.bits[i / 32] >> (i % 32)) & 1u; }
+static void SetSaved(int i) { s_save.bits[i / 32] |= 1u << (i % 32); }
+int& AchCounter(int slot) { return s_save.counters[slot]; }
+
+static std::string SidecarPath(const char* savePath) { return std::string(savePath) + ".ach"; }
+
+static void WriteSidecar(const char* savePath) {
+    if (!savePath || !*savePath) return;
+    if (FILE* f = fopen(SidecarPath(savePath).c_str(), "wb")) {
+        fwrite(&s_save, sizeof(s_save), 1, f);
+        fclose(f);
+    }
+}
+
+static void ReadSidecar(const char* savePath) {
+    ClearSaveData();
+    AchSaveData in{};
+    FILE* f = savePath && *savePath ? fopen(SidecarPath(savePath).c_str(), "rb") : nullptr;
+    if (f) {
+        bool ok = fread(&in, sizeof(in), 1, f) == 1 && memcmp(in.magic, "ACH1", 4) == 0 &&
+                  in.setId == kAchSetId && in.count == kAchCount;
+        fclose(f);
+        if (ok) s_save = in;
+        return;
+    }
+    uint32_t legacy = *reinterpret_cast<uint32_t*>(CTheScripts::ScriptSpace + kLegacyGlobalBase * 4);
+    if constexpr (kAchCount < 32) legacy &= (1u << (kAchCount % 32)) - 1u;
+    s_save.bits[0] = legacy;
+}
+
+static bool (__cdecl* s_origGenericSave)(int) = nullptr;
+static bool (__cdecl* s_origGenericLoad)(bool*) = nullptr;
+
+static bool __cdecl HookedGenericSave(int slot) {
+    bool ok = s_origGenericSave(slot);
+    if (ok) WriteSidecar(CGenericGameStorage::ms_SaveFileNameJustSaved);
+    return ok;
+}
+
+static bool __cdecl HookedGenericLoad(bool* wrongVersion) {
+    bool ok = s_origGenericLoad(wrongVersion);
+    if (ok) {
+        ReadSidecar(CGenericGameStorage::ms_LoadFileName);
+        s_justLoaded = true;
+    }
+    return ok;
 }
 
 static struct { bool active = false; ULONGLONG startTick = 0; std::string label, desc; } s_toast;
@@ -203,6 +265,16 @@ struct AchievementsPlugin {
     bool   m_unlocked[kAchCount] = {};
 
     AchievementsPlugin() {
+        ClearSaveData();
+        if (GetGameVersion() == GAME_10US_COMPACT || GetGameVersion() == GAME_10US_HOODLUM) {
+            s_origGenericSave = reinterpret_cast<bool (__cdecl*)(int)>(
+                injector::GetBranchDestination(kCallGenericSave).as_int());
+            s_origGenericLoad = reinterpret_cast<bool (__cdecl*)(bool*)>(
+                injector::GetBranchDestination(kCallGenericLoad).as_int());
+            patch::RedirectCall(kCallGenericSave, HookedGenericSave);
+            patch::RedirectCall(kCallGenericLoad, HookedGenericLoad);
+        }
+
         Events::gameProcessEvent += [this] { OnProcess(); };
         Events::drawingEvent     += [] { OnDraw(); };
         Events::reInitGameEvent  += [this] { Reset(); };
@@ -226,15 +298,21 @@ struct AchievementsPlugin {
     }
 
     void Reset() {
+        if (!s_justLoaded) ClearSaveData();
+        s_justLoaded  = false;
         m_initialized = false;
         memset(m_unlocked, 0, sizeof(m_unlocked));
+        while (!s_queue.empty()) s_queue.pop();
+        s_toast.active = false;
         ResetAchievementState();
     }
 
     void OnProcess() {
         if (!m_initialized) {
             for (int i = 0; i < kAchCount; i++) {
-                try { if (kAch[i].check()) m_unlocked[i] = true; } catch (...) {}
+                m_unlocked[i] = GetSaved(i);
+                if (m_unlocked[i]) continue;
+                try { if (kAch[i].check()) { m_unlocked[i] = true; SetSaved(i); } } catch (...) {}
             }
             m_initialized = true;
             m_lastPollTick = GetTickCount64();

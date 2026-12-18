@@ -173,8 +173,7 @@ const Achievement kAch[kAchCount] = {
     { "With Extra Dip",
       "Buy 8 meals from Cluckin' Bell throughout the game.",
       "ACH02", [] {
-          constexpr int kCountGlobal = kGlobalBase + (kAchCount + 31) / 32;
-          int& count = *reinterpret_cast<int*>(CTheScripts::ScriptSpace + kCountGlobal * 4);
+          int& count = AchCounter(0);
           if (count >= 8) return true;
 
           static float s_prevMeals = -1.0f;
