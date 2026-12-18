@@ -5,6 +5,9 @@
 #include <CPedClothesDesc.h>
 #include <CKeyGen.h>
 #include <eClothesTexturePart.h>
+#include <CPools.h>
+#include <CWanted.h>
+#include <algorithm>
 #include "Achievement.h"
 #include "AchievementUtils.h"
 
@@ -12,10 +15,20 @@ using namespace plugin;
 
 static int  s_hcPrev    = -1;
 static bool s_hcLatched = false;
+static int  s_lvCourPrev = -1;
+static bool s_cs1RaceArmed = false;
+static int  s_sw6MaxScore  = 0;
+static int  s_sw6Prev      = -1;
+static bool s_sw6Running   = false;
 
 void ResetAchievementState() {
-    s_hcPrev    = -1;
-    s_hcLatched = false;
+    s_hcPrev       = -1;
+    s_hcLatched    = false;
+    s_lvCourPrev   = -1;
+    s_cs1RaceArmed = false;
+    s_sw6MaxScore  = 0;
+    s_sw6Prev      = -1;
+    s_sw6Running   = false;
 }
 
 const Achievement kAch[kAchCount] = {
@@ -28,6 +41,7 @@ const Achievement kAch[kAchCount] = {
       R"(During the mission "Ryder", earn Ryder's respect with your new haircut)",
       "317359",
       [] {
+          if (ScmGlobal(FLAG_INTRO_MISSION_COUNTER) != 1) return false;
           if (ScmGlobal(FLAG_CHANGED_HAIR_INTRO2) < 1) return false;
           auto* ped = FindPlayerPed();
           if (!ped || !ped->m_pPlayerData || !ped->m_pPlayerData->m_pPedClothesDesc) return false;
@@ -79,7 +93,16 @@ const Achievement kAch[kAchCount] = {
 
     { "Hydraulic Hustle",
       R"(Clear the mission "Cesar Vialpando" by obtaining a score of at least 3.000 in the hopping minigame)",
-      "317360", Flag(LOWRIDER_PSCORE, 3000) },
+      "317360", [] {
+          const bool running = FindScript("SWEET6") != nullptr;
+          if (running && !s_sw6Running) s_sw6MaxScore = 0;
+          s_sw6Running = running;
+          if (running)
+              s_sw6MaxScore = (std::max)(s_sw6MaxScore, ScmGlobal(LOWRIDER_PSCORE));
+          const int counter = ScmGlobal(FLAG_SWEET_MISSION_COUNTER);
+          const bool hit = s_sw6Prev == 6 && counter == 7 && s_sw6MaxScore >= 3000;
+          s_sw6Prev = counter;
+          return hit; } },
 
     { "Latin America",
       R"(Clear the mission "Cesar Vialpando")",
@@ -87,7 +110,13 @@ const Achievement kAch[kAchCount] = {
 
     { "Keep Up, Holmes!",
       R"(During the mission "High Stakes, Low-Rider", finish the race in under 1:20)",
-      "243348", [] { return ScmGlobal(CS1_RACE_IS_GO) >= 2 && ScmGlobal(CPRACE_BEST_TIMES_0) <= 80; } },
+      "243348", [] {
+          const bool raceRunning = FindScript("CPRACE") != nullptr;
+          if (raceRunning && ScmGlobal(CS1_RACE_IS_GO) >= 2 && ScmGlobal(FLAG_CESAR_MISSION_COUNTER) == 0)
+              s_cs1RaceArmed = true;
+          const bool hit = s_cs1RaceArmed && ScmGlobal(CPRACE_BEST_TIMES_0) <= 80;
+          if (!raceRunning || hit) s_cs1RaceArmed = false;
+          return hit; } },
 
     { "Pink Slip",
       R"(Clear the mission "High Stakes, Low-Rider")",
@@ -99,9 +128,9 @@ const Achievement kAch[kAchCount] = {
       [] {
           if (s_hcLatched) return true;
           const int counter = ScmGlobal(FLAG_RYDER_MISSION_COUNTER);
-          if (s_hcPrev != -1 && counter > s_hcPrev) {
-              const int boxesLeft  = ReadAddr<int>(0x00A48A1C);
-              const int ownerAwoke = ReadAddr<int>(0x00A48AE0);
+          if (s_hcPrev == 0 && counter == 1) {
+              const int boxesLeft  = MissionLocal(47);  // ryd1_boxes_left
+              const int ownerAwoke = MissionLocal(96);  // ryd1_owner_awake_flag
               if (boxesLeft == 0 && ownerAwoke == 0)
                   s_hcLatched = true;
           }
@@ -111,7 +140,15 @@ const Achievement kAch[kAchCount] = {
 
     { "Guerrilla Warfare",
       R"(Kill Fuhrberger before collecting any crates during the mission "Home Invasion")",
-      "321804", [] { return false; } },
+      "321804", [] {
+          if (!FindScript("GUNS1")) return false;
+          const int handle = MissionLocal(99);  // ryd1_owner_ped (Fuhrberger)
+          if (handle <= 0) return false;
+          CPed* owner = CPools::GetPed(handle);
+          if (!owner || owner->m_fHealth > 0.0f) return false;
+          if (owner->m_pLastEntityDamage != FindPlayerPed()) return false;
+          return MissionLocal(35) <= 1;  // ryd1_number_gunbox_truck
+      } },
 
     { "Crate Carrier",
       R"(Clear the mission "Home Invasion")",
@@ -347,7 +384,13 @@ const Achievement kAch[kAchCount] = {
 
     { "Hunted Down",
       R"(Complete Burger Shot's courier mission before completing "Yay Ka-Boom-Boom" without your wanted level being zero)",
-      "322144", [] { return false; } },
+      "322144", [] {
+          const int passed = ScmGlobal(COURIER_LV_PASSED_ONCE);
+          const bool hit = s_lvCourPrev == 0 && passed >= 1
+              && ScmGlobal(FLAG_SYND_MISSION_COUNTER) < 10
+              && FindPlayerWanted()->m_nWantedLevel > 0;
+          s_lvCourPrev = passed;
+          return hit; } },
 
     { "End Of An Era",
       R"(Clear the mission "Yay Ka-Boom-Boom")",
@@ -399,7 +442,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Andromada Demolished",
       R"(Clear the mission "Stowaway")",
-      "243404", Flag(FLAG_DESERT_MISSION_COUNTER, 5) },
+      "243404", Flag(FLAG_DESERT_MISSION_COUNTER, 7) },
 
     { "Non Consensual 69",
       R"(Complete "Black Project" without using the vent to enter or exit the underground base in Area 69)",
@@ -471,7 +514,7 @@ const Achievement kAch[kAchCount] = {
 
     { "DEA Chasedown",
       R"(Clear the mission "Misappropriation")",
-      "243418", Flag(FLAG_DESERT_MISSION_COUNTER, 7) },
+      "243418", Flag(FLAG_VCRASH_MISSION_COUNTER, 1) },
 
     { "Veganism",
       R"(Clear the mission "The Meat Business")",
@@ -495,7 +538,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Rehab",
       R"(Clear the mission "Madd Dogg")",
-      "243422", Flag(FLAG_RIOT_MISSION_COUNTER, 1) },
+      "243422", Flag(FLAG_DOC_MISSION_COUNTER, 1) },
 
     { "Taking A Little Vacation",
       R"(Clear the mission "Saint Mark's Bistro")",
@@ -531,7 +574,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Back To The Hood",
       R"(Clear the mission "Riot")",
-      "243430", Flag(FLAG_RIOT_MISSION_COUNTER, 3) },
+      "243430", Flag(FLAG_RIOT_MISSION_COUNTER, 1) },
 
     { "Preparing The Ring",
       R"(Clear the mission "Los Desperados")",
@@ -579,15 +622,15 @@ const Achievement kAch[kAchCount] = {
 
     { "Upcoming Graffiti Artist",
       R"(Spray 25 tags)",
-      "316719", Stat(STAT_TAGS_SPRAYED, 25.0f) },
+      "316719", [] { return ReadAddr<int>(TAGS_SPRAYED_ADDR) >= 25; } },
 
     { "Subsidised Graffiti Artist",
       R"(Spray 50 tags)",
-      "317788", Stat(STAT_TAGS_SPRAYED, 50.0f) },
+      "317788", [] { return ReadAddr<int>(TAGS_SPRAYED_ADDR) >= 50; } },
 
     { "Professional Graffiti Artist",
       R"(Spray 75 tags)",
-      "317789", Stat(STAT_TAGS_SPRAYED, 75.0f) },
+      "317789", [] { return ReadAddr<int>(TAGS_SPRAYED_ADDR) >= 75; } },
 
     { "Banksy",
       R"(Spray 100 tags)",
@@ -595,7 +638,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Early Uber Build",
       R"(Complete Roboi's Food Mart's courier mission)",
-      "317469", [] { return false; } },
+      "317469", Flag(COURIER_LA_PASSED_ONCE) },
 
     { "Lance Armstrong",
       R"(Max out the Cycling Skill)",
@@ -643,7 +686,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Mystery Shopper Courier",
       R"(Complete Hippy Shopper's courier mission)",
-      "317467", [] { return false; } },
+      "317467", Flag(COURIER_SF_PASSED_ONCE) },
 
     { "Dry Dry Dock",
       R"(Complete the NRG-500 Challenge)",
@@ -703,7 +746,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Paying Off The Faggio",
       R"(Complete Burger Shot's courier mission)",
-      "317466", [] { return false; } },
+      "317466", Flag(COURIER_LV_PASSED_ONCE) },
 
     { "We're Going Off-Road!",
       R"(Get a best score of 26 in Kickstart)",
@@ -1119,15 +1162,15 @@ const Achievement kAch[kAchCount] = {
 
     { "Neighborhood Courier",
       R"(Complete Roboi's Food Mart's courier mission before clearing the first story mission.)",
-      "650448", [] { return false; } },
+      "650448", FlagBefore(COURIER_LA_PASSED_ONCE) },
 
     { "Seismic Delivery",
       R"(Complete Hippy Shopper's courier mission before clearing the first story mission.)",
-      "650449", [] { return false; } },
+      "650449", FlagBefore(COURIER_SF_PASSED_ONCE) },
 
     { "Running from the Heat",
       R"(Complete Burger Shot's courier mission before clearing the first story mission.)",
-      "650450", [] { return false; } },
+      "650450", FlagBefore(COURIER_LV_PASSED_ONCE) },
 
     { "Easy Rider",
       R"(Complete the BMX Challenge before clearing the first story mission.)",
@@ -1251,7 +1294,10 @@ const Achievement kAch[kAchCount] = {
 
     { "Nice Run",
       R"(Find all 70 Unique Jumps and do all 69 possible ones before clearing the first story mission.)",
-      "650478", StatBefore(STAT_UNIQUE_JUMPS_DONE, 70.0f) },
+      "650478", [] {
+          return ScmGlobal(FLAG_INTRO_MISSION_COUNTER) == 0
+              && CStats::GetStatValue(STAT_UNIQUE_JUMPS_FOUND) >= 70.0f
+              && CStats::GetStatValue(STAT_UNIQUE_JUMPS_DONE)  >= 69.0f; } },
 
     { "Long Shot",
       R"(Bet on the horse with the lowest odds and win at Inside Track Betting before clearing the first story mission.)",
