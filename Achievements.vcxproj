@@ -245,6 +245,7 @@ copy /Y "$(TargetPath)" "$(GTA_SA_DIR)\scripts\$(TargetFileName)"
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="source\Achievement.h" />
+    <ClInclude Include="source\AchievementHelpers_Steam.h" />
     <ClInclude Include="source\AchievementUtils.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
