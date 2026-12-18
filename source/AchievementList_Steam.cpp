@@ -9,6 +9,10 @@
 #include <CClock.h>
 #include <CPed.h>
 #include <CPools.h>
+#include <CTheScripts.h>
+#include <CRunningScript.h>
+#include <CTaskComplexKillPedOnFoot.h>
+#include <cstring>
 #include "Achievement.h"
 #include "AchievementUtils.h"
 #include <unordered_set>
@@ -27,16 +31,11 @@ namespace Ach_Assassin {
     static int   s_stealthKills  = 0;
     static std::unordered_set<CPed*>        s_seen;
     static std::unordered_map<CPed*, float> s_hp;
+    static std::unordered_set<CPed*>        s_stealthVictims;
 
     static bool InMansion() {
         CPed* p = FindPlayerPed();
         return p && p->m_nAreaCode == 5;
-    }
-
-    static bool IsStealthAnim() {
-        CPed* p = FindPlayerPed();
-        return p && p->m_pRwClump &&
-               RpAnimBlendClumpGetAssociation(p->m_pRwClump, "KILL_PARTIAL") != nullptr;
     }
 
     static void Reset() {
@@ -47,6 +46,7 @@ namespace Ach_Assassin {
         s_stealthKills  = 0;
         s_seen.clear();
         s_hp.clear();
+        s_stealthVictims.clear();
     }
 
     static void OnFrame() {
@@ -59,7 +59,6 @@ namespace Ach_Assassin {
 
         s_wasInMansion = true;
         CPed*       player     = FindPlayerPed();
-        bool        stealthNow = IsStealthAnim();
         eWeaponType curWep     = player->GetWeapon()->m_eWeaponType;
 
         for (int i = 0; i < CPools::ms_pPedPool->m_nSize; i++) {
@@ -69,18 +68,23 @@ namespace Ach_Assassin {
 
             s_seen.insert(ped);
 
-            // Detected if a guard is in an alert state or has locked onto the player
-            if (ped->m_ePedState == PEDSTATE_ATTACK ||
-                ped->m_ePedState == PEDSTATE_PURSUE  ||
-                ped->m_ePedState == PEDSTATE_FIGHT    ||
-                reinterpret_cast<CPed*>(ped->m_pTargetedObject) == player)
-                s_wasDetected = true;
+            if (ped->m_pIntelligence) {
+                auto* kill = static_cast<CTaskComplexKillPedOnFoot*>(
+                    ped->m_pIntelligence->m_TaskMgr.FindActiveTaskByType(TASK_COMPLEX_KILL_PED_ON_FOOT));
+                if (kill && kill->m_pTarget == player)
+                    s_wasDetected = true;
+            }
 
-            // Track kills: stealth = KILL_PARTIAL anim active OR silenced pistol equipped
+            if (ped->m_ePedState == PEDSTATE_DIE_BY_STEALTH)
+                s_stealthVictims.insert(ped);
+
             float hp = ped->m_fHealth;
             auto  it = s_hp.find(ped);
             if (it != s_hp.end() && it->second > 0.0f && hp <= 0.0f) {
-                bool stealth = stealthNow || curWep == WEAPONTYPE_PISTOL_SILENCED;
+                uint8_t lastWep = *reinterpret_cast<uint8_t*>(&ped->m_nLastWeaponDamage);
+                bool silenced = lastWep == WEAPONTYPE_PISTOL_SILENCED ||
+                                (lastWep == 0xFF && curWep == WEAPONTYPE_PISTOL_SILENCED);
+                bool stealth  = s_stealthVictims.count(ped) || silenced;
                 if (stealth) s_stealthKills++;
                 else         s_nonStealth = true;
             }
@@ -94,7 +98,40 @@ namespace Ach_Assassin {
 }
 // ---- end Assassin ----
 
-void ResetAchievementState() { Ach_Assassin::Reset(); }
+namespace St {
+    static float         payPrevResprays = -1.0f;
+    static unsigned int  payPrevWanted   = 0;
+    static int           dayCleanHours   = 0;
+    static unsigned char dayPrevHour     = 0xFF;
+    static unsigned int  dayPrevChaos    = 0;
+    static float         dayPrevKills    = -1.0f;
+    static float         dipPrevMeals    = -1.0f;
+    static float         oddsPrevWon     = -1.0f;
+    static int           oddsPhase       = 0;
+    static float         dblPrevWon      = -1.0f;
+    static int           dblPrevFlag     = 0;
+    static bool          dblValidBet     = false;
+    static int           dirPrev         = -1;
+    static int           assPrev         = -1;
+    static bool          bpInMission     = false;
+    static bool          bpAlarmRaised   = false;
+    static int           bpPrevCounter   = -1;
+    static float         wofPrevWon      = -1.0f;
+
+    static void Reset() {
+        payPrevResprays = -1.0f; payPrevWanted = 0;
+        dayCleanHours = 0; dayPrevHour = 0xFF; dayPrevChaos = 0; dayPrevKills = -1.0f;
+        dipPrevMeals = -1.0f;
+        oddsPrevWon = -1.0f; oddsPhase = 0;
+        dblPrevWon = -1.0f; dblPrevFlag = 0; dblValidBet = false;
+        dirPrev = -1;
+        assPrev = -1;
+        bpInMission = false; bpAlarmRaised = false; bpPrevCounter = -1;
+        wofPrevWon = -1.0f;
+    }
+}
+
+void ResetAchievementState() { Ach_Assassin::Reset(); St::Reset(); }
 
 const Achievement kAch[kAchCount] = {
     { "Getting Started",
@@ -104,13 +141,11 @@ const Achievement kAch[kAchCount] = {
     { "Pay 'n' Spray",
       "Use a Pay 'n' Spray with wanted level.",
       "ACH08", [] {
-          static float s_prevResprays = -1.0f;
-          static unsigned int s_prevWanted = 0;
           float cur = CStats::GetStatValue(STAT_VEHICLE_RESPRAYS);
           unsigned int wanted = FindPlayerWanted()->m_nWantedLevel;
-          bool hit = s_prevResprays >= 0.0f && cur > s_prevResprays && s_prevWanted > 0;
-          s_prevResprays = cur;
-          s_prevWanted   = wanted;
+          bool hit = St::payPrevResprays >= 0.0f && cur > St::payPrevResprays && St::payPrevWanted > 0;
+          St::payPrevResprays = cur;
+          St::payPrevWanted   = wanted;
           return hit;
       } },
 
@@ -132,7 +167,11 @@ const Achievement kAch[kAchCount] = {
 
     { "Smooth Moves",
       "Perform a perfect dance routine.",
-      "ACH16", [] { return ReadAddr<int>(DANCE_OVERALL_STATE_ADDR) >= 2; } },
+      "ACH16", [] {
+          for (CRunningScript* s = FindScript("DANCE"); s; s = FindScript("DANCE", s))
+              if (s->m_aLocalVars[29].iParam >= 2) return true;  // iCurrentOverallState
+          return false;
+      } },
 
     { "What happens in Las Venturas...",
       R"(Complete "Yay Ka-Boom-Boom".)",
@@ -141,21 +180,20 @@ const Achievement kAch[kAchCount] = {
     { "Today Was a Good Day",
       "Go 24 hours (in game) without breaking the law, being wanted, killing or harming anyone.",
       "ACH29", [] {
-          static int           s_cleanHours = 0;
-          static unsigned char s_prevHour   = 0xFF;
-          static unsigned int  s_prevChaos  = 0;
-
           unsigned int  chaos = FindPlayerWanted()->m_nChaosLevel;
           unsigned char hour  = CClock::ms_nGameClockHours;
+          float         kills = CStats::GetStatValue(STAT_PEOPLE_YOUVE_WASTED);
 
-          if (chaos > s_prevChaos)
-              s_cleanHours = 0;
-          else if (hour != s_prevHour && s_prevHour != 0xFF)
-              s_cleanHours = (chaos == 0) ? s_cleanHours + 1 : 0;
+          bool killed = St::dayPrevKills >= 0.0f && kills > St::dayPrevKills;
+          if (chaos > St::dayPrevChaos || killed)
+              St::dayCleanHours = 0;
+          else if (hour != St::dayPrevHour && St::dayPrevHour != 0xFF)
+              St::dayCleanHours = (chaos == 0) ? St::dayCleanHours + 1 : 0;
 
-          s_prevChaos = chaos;
-          s_prevHour  = hour;
-          return chaos == 0 && s_cleanHours >= 24;
+          St::dayPrevChaos = chaos;
+          St::dayPrevHour  = hour;
+          St::dayPrevKills = kills;
+          return chaos == 0 && St::dayCleanHours >= 24;
       } },
 
     { "Horror of the Santa Maria",
@@ -164,7 +202,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Original Gangster",
       "Reach maximum respect.",
-      "ACH28", Stat(STAT_RESPECT, 1000.0f) },
+      "ACH28", Stat(STAT_TOTAL_RESPECT, 1000.0f) },
 
     { "Liberty City State of Mind",
       R"(Complete the "Saint Mark's Bistro" mission.)",
@@ -173,15 +211,13 @@ const Achievement kAch[kAchCount] = {
     { "With Extra Dip",
       "Buy 8 meals from Cluckin' Bell throughout the game.",
       "ACH02", [] {
-          constexpr int kCountGlobal = kGlobalBase + (kAchCount + 31) / 32;
-          int& count = *reinterpret_cast<int*>(CTheScripts::ScriptSpace + kCountGlobal * 4);
+          int& count = AchCounter(0);
           if (count >= 8) return true;
 
-          static float s_prevMeals = -1.0f;
           float curMeals = CStats::GetStatValue(STAT_NUMBER_OF_MEALS_EATEN);
-          if (s_prevMeals >= 0.0f && curMeals > s_prevMeals && CGame::currArea == INTERIOR_CLUCKIN_BELL)
+          if (St::dipPrevMeals >= 0.0f && curMeals > St::dipPrevMeals && CGame::currArea == INTERIOR_CLUCKIN_BELL)
               ++count;
-          s_prevMeals = curMeals;
+          St::dipPrevMeals = curMeals;
           return count >= 8;
       } },
 
@@ -200,17 +236,14 @@ const Achievement kAch[kAchCount] = {
     { "What are the Odds",
       "Win a race in Inside Track Betting.",
       "ACH25", [] {
-          static float s_prevWon = -1.0f;
-          static int   s_phase   = 0; // 0=idle, 1=in OTB, 2=grace poll after OTB ends
-
           bool inOtb = CGame::currArea == INTERIOR_OTB;
-          if (inOtb)             s_phase = 1;
-          else if (s_phase == 1) s_phase = 2;
+          if (inOtb)                  St::oddsPhase = 1;
+          else if (St::oddsPhase == 1) St::oddsPhase = 2;
 
           float curWon = CStats::GetStatValue(STAT_MONEY_WON_GAMBLING);
-          bool hit = s_prevWon >= 0.0f && curWon > s_prevWon && s_phase > 0;
-          s_prevWon = curWon;
-          if (s_phase == 2) s_phase = 0;
+          bool hit = St::oddsPrevWon >= 0.0f && curWon > St::oddsPrevWon && St::oddsPhase > 0;
+          St::oddsPrevWon = curWon;
+          if (St::oddsPhase == 2) St::oddsPhase = 0;
           return hit;
       } },
 
@@ -225,29 +258,28 @@ const Achievement kAch[kAchCount] = {
     { "Double or Nothin'",
       "Put all your money or the maximum bet on red or black and win.",
       "ACH26", [] {
-          static float s_prevWon  = -1.0f;
-          static int   s_prevFlag = 0;
-          static bool  s_validBet = false;
+          CPlayerPed* player = FindPlayerPed();
+          if (!player) return false;
 
           int flag  = ScmGlobal(3505);
           int red   = ScmGlobal(8536);
           int black = ScmGlobal(8537);
           int stake = ScmGlobal(8551);
 
-          if (s_prevFlag == 0 && flag == 1 && stake > 0) {
-              bool redOrBlackOnly = (red + black == stake);
-              int money = FindPlayerPed()->GetPlayerInfoForThisPlayerPed()->m_nMoney;
+          if (St::dblPrevFlag == 0 && flag == 1 && stake > 0) {
+              bool redOrBlackOnly = (red == stake && black == 0) || (black == stake && red == 0);
+              int money = player->GetPlayerInfoForThisPlayerPed()->m_nMoney;
               bool allMoneyOrMax = money == 0
                   || stake == 100    || stake == 1000   || stake == 10000
                   || stake == 100000 || stake == 1000000;
-              s_validBet = redOrBlackOnly && allMoneyOrMax;
+              St::dblValidBet = redOrBlackOnly && allMoneyOrMax;
           }
-          s_prevFlag = flag;
 
           float curWon = CStats::GetStatValue(STAT_MONEY_WON_GAMBLING);
-          bool hit = s_prevWon >= 0.0f && curWon > s_prevWon && s_validBet;
-          if (hit) s_validBet = false;
-          s_prevWon = curWon;
+          bool hit = St::dblPrevWon >= 0.0f && curWon > St::dblPrevWon && St::dblValidBet;
+          if (hit || (St::dblPrevFlag == 1 && flag == 0)) St::dblValidBet = false;
+          St::dblPrevFlag = flag;
+          St::dblPrevWon  = curWon;
           return hit;
       } },
 
@@ -282,30 +314,27 @@ const Achievement kAch[kAchCount] = {
     { "Who Needs Directions?",
       R"(Find Mike Toreno without any of the referenced locations during "Mike Toreno".)",
       "ACH10", [] {
-          static int s_prev = 0;
-
           int flag = ScmGlobal(FLAG_PHONE_DIALOG_DRIV3);
 
           if (flag == 0)
-              s_prev = 0;
+              St::dirPrev = 0;
 
-          bool hit = flag >= 24 && s_prev < 24 && s_prev < 8;
-          s_prev = flag;
+          bool hit = St::dirPrev >= 0 && flag >= 24 && St::dirPrev < 8;
+          St::dirPrev = flag;
           return hit;
       } },
 
     { "Assassin",
       R"(Stealth kill all enemies in the mission "Madd Dogg's Rhymes".)",
       "ACH27", [] {
-          static int s_prev = 0;
           int cur = ScmGlobal(FLAG_STRAP_MISSION_COUNTER);
-          if (cur < s_prev) s_prev = cur;  // game reset
-          if (cur <= s_prev) return false;
+          if (St::assPrev < 0 || cur < St::assPrev) St::assPrev = cur;
+          if (cur <= St::assPrev) return false;
           bool won = Ach_Assassin::s_wasInMansion  &&
                      !Ach_Assassin::s_wasDetected   &&
                      !Ach_Assassin::s_nonStealth    &&
                      Ach_Assassin::s_stealthKills >= 10;
-          s_prev = cur;
+          St::assPrev = cur;
           Ach_Assassin::Reset();
           return won;
       } },
@@ -317,33 +346,25 @@ const Achievement kAch[kAchCount] = {
     { "They Can't Stop All of Us",
       R"(Sneak into the underground base without setting off the alarm above ground during "Black Project".)",
       "ACH15", [] {
-          // spotlightstage_d8flag (gta_sa.exe+0x648C78): 0 = no alarm, 3 = definitely spotted.
-          static bool s_alarmRaised = false;
-          static int  s_prev        = 0;
+          bool inMission = FindScript("MAF4") != nullptr;
+          if (inMission && !St::bpInMission)
+              St::bpAlarmRaised = false;
+          if (inMission)
+              St::bpAlarmRaised |= MissionLocal(198) != 0;  // spotlightstage_d8flag
+          St::bpInMission = inMission;
 
-          int flag  = ScmGlobal(FLAG_DESERT_MISSION_COUNTER);
-          int stage = ReadAddr<int>(0x400000 + 0x648C78);
-
-          if (flag == 7)
-              s_alarmRaised |= (stage != 0);
-          else if (s_prev == 7 && flag > 7) {
-              bool won      = !s_alarmRaised;
-              s_alarmRaised = false;
-              s_prev        = flag;
-              return won;
-          } else {
-              s_alarmRaised = false;
-          }
-
-          s_prev = flag;
-          return false;
+          int counter = ScmGlobal(FLAG_DESERT_MISSION_COUNTER);
+          bool passed = St::bpPrevCounter == 7 && counter > 7;
+          St::bpPrevCounter = counter;
+          return passed && !St::bpAlarmRaised;
       } },
 
     { "Ain't Nothing But a G Thing",
       "Own all gang warfare turfs, properties and have $1,000,000.",
       "ACH32", [] {
           if (CGangWars::TerritoryUnderControlPercentage < 1.0f) return false;
-          if (FindPlayerPed()->GetPlayerInfoForThisPlayerPed()->m_nMoney < 1000000) return false;
+          CPlayerPed* player = FindPlayerPed();
+          if (!player || player->GetPlayerInfoForThisPlayerPed()->m_nMoney < 1000000) return false;
           for (int i = 3; i <= 31; i++)
               if (ScmGlobal(PROP_SAVE_HOUSE_BLIP_BASE + i) == 0) return false;
           return true;
@@ -352,11 +373,10 @@ const Achievement kAch[kAchCount] = {
     { "Lucky Spinner",
       "Win at least $1,000 in a single spin of the Wheel of Fortune.",
       "ACH21", [] {
-          static float s_prevWon = -1.0f;
           float curWon = CStats::GetStatValue(STAT_MONEY_WON_GAMBLING);
           bool committed = ScmGlobal(WOF_INITIAL_STAKE) > 0 && ScmGlobal(WOF_REFUND) == 0;
-          bool hit = s_prevWon >= 0.0f && curWon - s_prevWon >= 1000.0f && committed;
-          s_prevWon = curWon;
+          bool hit = St::wofPrevWon >= 0.0f && curWon - St::wofPrevWon >= 1000.0f && committed;
+          St::wofPrevWon = curWon;
           return hit;
       } },
 

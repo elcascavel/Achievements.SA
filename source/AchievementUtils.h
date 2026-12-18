@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
 #include <CTheScripts.h>
+#include <CRunningScript.h>
+#include <cstring>
 #include <CStats.h>
 
 static constexpr int INTERIOR_OTB          = 3;
@@ -39,9 +41,12 @@ static constexpr int FLAG_GROVE_MISSION_COUNTER   = 627;
 static constexpr int FLAG_RIOT_MISSION_COUNTER    = 629;
 static constexpr int FLAG_CHANGED_HAIR_INTRO2     = 676;
 static constexpr int BOAT_PASSED_ONCE             = 1969;
+static constexpr int COURIER_LA_PASSED_ONCE       = 1992; // Roboi's Food Mart (courier.sc)
+static constexpr int COURIER_LV_PASSED_ONCE       = 1993; // Burger Shot
+static constexpr int COURIER_SF_PASSED_ONCE       = 1994; // Hippy Shopper
 static constexpr int FLAG_BIKESCHOOL_PASSED       = 2201;
 static constexpr int F1_BRONZE_AWARD              = 7417;
-static constexpr uintptr_t DANCE_OVERALL_STATE_ADDR = 0x00A8F140; // iCurrentOverallState local var in DANCE thread; 2 = perfect
+static constexpr uintptr_t TAGS_SPRAYED_ADDR = 0x00A9AD74; // CTagManager::ms_numTagged
 static constexpr int PROP_SAVE_HOUSE_BLIP_BASE    = 1621;
 static constexpr int ZEROS_PROPERTY_BOUGHT        = 1620;
 static constexpr int SHOWROOM_CONTACT_BLIP        = 66;
@@ -68,6 +73,14 @@ static constexpr int WOF_REFUND                    = 9439;
 
 template <typename T>
 static T ReadAddr(uintptr_t addr) { return *reinterpret_cast<T*>(addr); }
+
+static CRunningScript* FindScript(const char* name, CRunningScript* after = nullptr) {
+    for (CRunningScript* s = after ? after->m_pNext : CTheScripts::pActiveScripts; s; s = s->m_pNext)
+        if (_strnicmp(s->m_szName, name, 8) == 0) return s;
+    return nullptr;
+}
+
+static int MissionLocal(int idx) { return CTheScripts::LocalVariablesForCurrentMission[idx].iParam; }
 
 static int ScmGlobal(int idx) {
     return *reinterpret_cast<int*>(CTheScripts::ScriptSpace + idx * 4);
