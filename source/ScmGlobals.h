@@ -81,7 +81,6 @@ static constexpr int FLAG_PLAYER_GOT_COUNTRY_CLOTHES = 2559;
 static constexpr int FLAG_GOT_MECHANIC_CLOTHES       = 2560;
 static constexpr int FLAG_GOT_MEDIC_CLOTHES          = 2561;
 static constexpr int FLAG_GOT_PIMP_CLOTHES           = 2562;
-static constexpr int A51VENTCOVER                    = 5177;
 static constexpr int DANCE_SCORE                     = 5296;  // iDanceScore
 static constexpr int NONE_HISCORE_0                  = 5354;
 static constexpr int DARK_HISCORE_0                  = 5425;

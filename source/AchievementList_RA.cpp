@@ -170,12 +170,11 @@ const Achievement kAch[kAchCount] = {
     { "Locked-Up Romance",
       R"(Kill Freddy before reaching the place where he says "Yoohoo! Over Here!" (At the end of the first highway portion))",
       "317361", [w = Watch{}]() mutable {
-          if (Running(w, "TWAR7")) {
-              const int goals = MissionLocal(67);  // tw7_goals
-              if (goals >= 4 && goals <= 8 && PedDead(MissionLocal(34)))  // tw7_ass_bandit
-                  w.good = true;
-          }
-          return Passed(w, FLAG_SMOKE_MISSION_COUNTER, 0) && w.good; } },
+          if (!Running(w, "TWAR7")) return false;
+          const int goals = MissionLocal(67);  // tw7_goals
+          const bool hit = w.step >= 4 && w.step <= 8 && goals == 15;
+          w.step = goals;
+          return hit; } },
 
     { "Chase Me, Chase Me!",
       R"(Clear the mission "OG Loc")",
@@ -183,7 +182,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Big Boned But Still an Athlete",
       R"(Receive weight loss advice from Big Smoke)",
-      "318216", PhoneCall(14, 14, 12) },
+      "318216", PhoneCall(14, 14, 5) },
 
     { "Distant Cousin",
       R"(Clear the mission "Running Dog")",
@@ -212,7 +211,7 @@ const Achievement kAch[kAchCount] = {
       "317362", [w = Watch{}]() mutable {
           if (Running(w, "MUSIC2")) {
               if (CPlayerPed* p = FindPlayerPed()) {
-                  if (p->m_fHealth < w.health || p->m_fArmour < w.armour) w.spoiled = true;
+                  if (p->m_nAreaCode == 5 && (p->m_fHealth < w.health || p->m_fArmour < w.armour)) w.spoiled = true;
                   w.health = p->m_fHealth;
                   w.armour = p->m_fArmour;
               }
@@ -242,7 +241,7 @@ const Achievement kAch[kAchCount] = {
           if (!Running(w, "CRASH1")) return false;
           CPlayerPed* p = FindPlayerPed();
           const int stage = MissionLocal(34);  // m_stage
-          if (stage == 2 && p) {
+          if (stage < 3 && p) {
               const CWeapon& thrown = p->m_aWeapons[8];
               const int ammo = thrown.m_eWeaponType == WEAPONTYPE_MOLOTOV ? static_cast<int>(thrown.m_nAmmoTotal) : 0;
               if (w.step >= 0 && ammo < w.step) w.count += w.step - ammo;
@@ -262,9 +261,8 @@ const Achievement kAch[kAchCount] = {
     { "Tax Evasion",
       R"(During the mission "Gray Imports" kill the arms dealer before they reach their car)",
       "321830", [w = Watch{}]() mutable {
-          if (Running(w, "DRUGS3") && MissionLocal(182) < 2 && PedDead(MissionLocal(101)))  // gettingincar_c3flag, tolotov_c3
-              w.good = true;
-          return Passed(w, FLAG_CRASH_MISSION_COUNTER, 1) && w.good; } },
+          if (Running(w, "DRUGS3") && MissionLocal(182) == 2) w.spoiled = true;  // gettingincar_c3flag
+          return Passed(w, FLAG_CRASH_MISSION_COUNTER, 1) && !w.spoiled; } },
 
     { "Russian Mob",
       R"(Clear the mission "Gray Imports")",
@@ -335,7 +333,7 @@ const Achievement kAch[kAchCount] = {
       "317366", [w = Watch{}]() mutable {
           if (!Running(w, "TRUTH2")) return false;
           const int goals = MissionLocal(87);  // t2_goals
-          const bool hit = w.step == 0 && goals == 1 && ScmGlobal(T2_COP_TIMER) >= 331000 - 50000;
+          const bool hit = w.step == 0 && goals == 1 && ScmGlobal(T2_COP_TIMER) >= 280000;
           w.step = goals;
           return hit; } },
 
@@ -352,7 +350,7 @@ const Achievement kAch[kAchCount] = {
       "317367", [w = Watch{}]() mutable {
           if (Running(w, "SCRASH3")) {
               const int flag = MissionLocal(65);  // sc3_flag
-              if (flag == 7 && (w.step == 8 || w.step == 9 || w.step == 10 || w.step == 30)) w.spoiled = true;
+              if (flag == 7 && w.step == 8) w.spoiled = true;
               w.step = flag;
           }
           return Passed(w, FLAG_SCRASH_MISSION_COUNTER, 0) && !w.spoiled; } },
@@ -492,7 +490,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Sweet's Wedding Present",
       R"(Hear the details from Toreno about Sweet's new cell mate)",
-      "318217", PhoneCall(46, 46, 4) },
+      "318217", PhoneCall(46, 46, 5) },
 
     { "Foo Fighters \xa9",
       R"(Clear the mission "Learning to Fly")",
@@ -510,9 +508,7 @@ const Achievement kAch[kAchCount] = {
       R"(Complete "Black Project" without using the vent to enter or exit the underground base in Area 69)",
       "317369", [w = Watch{}]() mutable {
           if (Running(w, "MAF4")) {
-              const int ventHandle = ScmGlobal(A51VENTCOVER);
-              CObject* vent = ventHandle > 0 ? CPools::GetObject(ventHandle) : nullptr;
-              if (vent && MovedFrom(vent->GetPosition(), 245.968f, 1862.843f, 19.49f, 0.5f))
+              if (PlayerInBox({ 243.0f, 1860.0f, 18.0f, 248.0f, 1865.0f, 19.0f }))
                   w.spoiled = true;
           }
           return Passed(w, FLAG_DESERT_MISSION_COUNTER, 7) && !w.spoiled; } },
@@ -547,7 +543,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Communicating the Bad News",
       R"(Tell Woozie about your deadly accident with Millie)",
-      "318215", PhoneCall(40, 40, 13) },
+      "318215", PhoneCall(40, 40, 5) },
 
     { "Dildo Dominance",
       R"(Clear the mission "Key To Her Heart")",
@@ -673,7 +669,13 @@ const Achievement kAch[kAchCount] = {
 
     { "A Crack Fortress in Return for a Slightly Better Fire Truck",
       R"(Get a S.W.A.T. in "End of the Line", destroy it, but fix it by saving it in a garage. Don't get busted or wasted.)",
-      "318204", StoredModel({ 601 }) },
+      "318204", [w = Watch{}]() mutable {
+          if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
+          int swats = 0;
+          AnyStoredCar([&](const StoredCarView& v) { if (v.model == 601) ++swats; return false; });
+          const bool hit = w.step >= 0 && swats > w.step && ScmGlobal(FLAG_RIOT_MISSION_COUNTER) == 2;
+          w.step = swats;
+          return hit; } },
 
     { "Remember The Name",
       R"(During the mission "End Of The Line", kill Big Smoke)",
@@ -682,7 +684,7 @@ const Achievement kAch[kAchCount] = {
     { "Photographic Memory",
       R"(Finish the warehouse escape sequence during "End Of The Line" without using Thermal Vision)",
       "317374", [w = Watch{}]() mutable {
-          if (Running(w, "FINALEB") && CPostEffects::m_bInfraredVision) w.spoiled = true;
+          if (Running(w, "FINALEB") && (CPostEffects::m_bNightVision || CPostEffects::m_bInfraredVision)) w.spoiled = true;
           return Passed(w, FLAG_RIOT_MISSION_COUNTER, 3) && !w.spoiled; } },
 
     { "Grove Street, Home",
@@ -883,7 +885,7 @@ const Achievement kAch[kAchCount] = {
 
     { "Los Santos Pink Slip Conqueror",
       R"(Win all Los Santos Race Tournaments unlocked after "Learning to Fly")",
-      "317475", [] { return RacesWon(1, 8); } },
+      "317475", [] { return RacesWon(1, 6); } },
 
     { "San Fierro Pink Slip Conqueror",
       R"(Win all San Fierro Race Tournaments)",
@@ -1005,29 +1007,44 @@ const Achievement kAch[kAchCount] = {
 
     { "That's Real Interesting",
       R"(Gift a Vibrator (the smaller of the two toys) to one of your girlfriends)",
-      "321536", [] {
-          int state, sub, gf;
-          if (!ScriptLocal("GFDATE", 1, state) || !ScriptLocal("GFDATE", 2, sub) || !ScriptLocal("GFDATE", 0, gf)) return false;  // iDateState, iSubStateStatus, iGF_ped
-          if (state != 11 || sub < 4) return false;
-          CPed* girl = gf > 0 ? CPools::GetPed(gf) : nullptr;
-          return girl && girl->m_aWeapons[10].m_eWeaponType == WEAPONTYPE_VIBE2; } },
+      "321536", [w = Watch{}]() mutable {
+          if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
+          int state;
+          CPlayerPed* p = FindPlayerPed();
+          if (!p || !ScriptLocal("GFDATE", 1, state)) { w.step = -1; return false; }  // iDateState
+          const int gift = p->m_aWeapons[10].m_eWeaponType;
+          const bool hit = state == 11 && w.step == WEAPONTYPE_DILDO2 && gift == WEAPONTYPE_UNARMED;
+          w.step = gift;
+          return hit; } },
 
     { "A Tour Around Town",
       R"(Get your car stolen by Michelle Cannes during your date)",
       "322512", [w = Watch{}]() mutable {
-          int state, sub;
-          if (!ScriptLocal("GFDATE", 1, state) || !ScriptLocal("GFDATE", 2, sub)) { w.step = -1; return false; }
-          const bool hit = w.step == 8 && state == 9 && sub == 1;
+          if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
+          int state;
+          if (!ScriptLocal("GFDATE", 1, state)) { w.step = -1; return false; }
+          const bool hit = w.step == 8 && state == 9;
           w.step = state;
           return hit; } },
 
     { "Kinky Stuff",
       R"(Trigger the Extra Date with Millie Perkins)",
       "322511", [w = Watch{}]() mutable {
-          int state;
-          if (!ScriptLocal("GFDATE", 1, state)) { w.step = -1; return false; }
-          const bool hit = w.step == 0 && state == 3;
-          w.step = state;
+          if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
+          int state, sub;
+          if (!ScriptLocal("GFDATE", 1, state) || !ScriptLocal("GFDATE", 2, sub)) {  // iDateState, iSubStateStatus
+              w.prev = w.step = w.count = -1;
+              w.good = false;
+              return false;
+          }
+          if (state != w.prev) { w.count = w.prev; w.good = false; }
+          bool hit = false;
+          if (state == 3 && w.count == 0) {
+              if (w.step == 2 && sub == 3) w.good = true;
+              hit = w.good && w.step == 3 && sub == 6;
+          }
+          w.prev = state;
+          w.step = sub;
           return hit; } },
 
     { "Passive Income",
@@ -1084,11 +1101,11 @@ const Achievement kAch[kAchCount] = {
 
     { "Asserting Dominance",
       R"(Conquer 30 territories (A territory counts as being yours after you clear the 2nd wave))",
-      "318199", Stat(STAT_TERRITORIES_HELD, 30.0f) },
+      "318199", Stat(STAT_HIGHEST_NUMBER_OF_TERRITORIES_HELD, 30.0f) },
 
     { "Alpha Male",
       R"(Conquer 53 territories)",
-      "318200", Stat(STAT_TERRITORIES_HELD, 53.0f) },
+      "318200", Stat(STAT_HIGHEST_NUMBER_OF_TERRITORIES_HELD, 53.0f) },
 
     { "From Fat To Thin Cock",
       R"(Beat the Cock starting at Fisher's Lagoon and add the prize to your cash stack)",
@@ -1104,7 +1121,7 @@ const Achievement kAch[kAchCount] = {
 
     { "A Good Sailor Sails The Red Sea",
       R"(Receive a fatal threat to your life from an angry loan shark)",
-      "317447", PhoneCall(62, 69, 1) },
+      "317447", PhoneCall(62, 69, 2) },
 
     { "Beerrrkkkleeeeeyyy!!!!!",
       R"(Destroy 25 vans in a run of Beefy Baron)",
@@ -1124,19 +1141,19 @@ const Achievement kAch[kAchCount] = {
 
     { "It's Like This And Like That",
       R"(Clear "Nuthin' But A 'G' Thang" in the dancing minigame at a Club with at least 3.500 points)",
-      "322513", Dance(1, 2, 3500) },
+      "322513", Dance(2, 2, 3500) },
 
     { "And Like This And Uh",
       R"(Clear "Nuthin' But A 'G' Thang" in the dancing minigame at a Club with at least 6.500 points)",
-      "317421", Dance(1, 2, 6500) },
+      "317421", Dance(2, 2, 6500) },
 
     { "Say Hey Hey Hey",
       R"(Clear "Hollywood Swinging" in the dancing minigame at a Club with at least 6.000 points)",
-      "322514", Dance(3, 3, 6000) },
+      "322514", Dance(1, 3, 6000) },
 
     { "What You Got To Say?",
       R"(Clear "Hollywood Swinging" in the dancing minigame at a Club with at least 8.000 points)",
-      "317422", Dance(3, 3, 8000) },
+      "317422", Dance(1, 3, 8000) },
 
     { "We Gotta Get Over Before We Go Under",
       R"(Clear "Funky President" in the dancing minigame at a Club with at least 7.500 points)",
@@ -1232,7 +1249,7 @@ const Achievement kAch[kAchCount] = {
           if (!Running(w, "POOL2")) return false;
           const int over = MissionLocal(276);  // game_over
           const bool hit = w.step == 0 && over == 1 && MissionLocal(275) == 1 && MissionLocal(229) == 1 &&  // this_player_wins, turn_player
-                           MissionLocal(217) == 2 && MissionLocal(219) == 1;  // player1_colour, player1_is_human
+                           MissionLocal(217) == 2 && MissionLocal(219) == 1 && MissionLocal(220) == 0;  // player1_colour, player1_is_human, player2_is_human
           w.step = over;
           return hit; } },
 
@@ -1248,11 +1265,11 @@ const Achievement kAch[kAchCount] = {
 
     { "There are no Easter Eggs up here. Go away",
       R"(Stand on the platform with the non-existent easter egg)",
-      "318197", [] { return false; } },
+      "318197", StandOn({ -2700.0f, 1590.0f, 216.8f, -2660.0f, 1600.0f, 217.8f }, 1000) },
 
     { "The Biggest Rock Formation in San Andreas",
       R"(Stand on top of Cock Rock)",
-      "318196", [] { return false; } },
+      "318196", StandOn({ -435.0f, 2495.0f, 120.0f, -415.0f, 2515.0f, 125.0f }, 1000) },
 
     { "Lunar Eclipse",
       R"(Make the moon reach its biggest size)",
@@ -1433,7 +1450,9 @@ const Achievement kAch[kAchCount] = {
       R"(Bet on the horse with the lowest odds and win at Inside Track Betting before clearing the first story mission.)",
       "650479", [] {
           return ScmGlobal(FLAG_INTRO_MISSION_COUNTER) == 0 && FindScript("OTB") &&
-                 MissionLocal(65) == 1 && MissionLocal(534) == 1 && MissionLocal(563) > 0; } },
+                 MissionLocal(69) == 1 &&  // button_state[4]
+                 MissionLocal(65) == 2 && MissionLocal(66) == 2 && MissionLocal(67) == 2 && MissionLocal(68) == 2 &&
+                 MissionLocal(538) == 1 && MissionLocal(563) > 0; } },  // horse_finish_position[4], race_winnings
 
     { "What Happens in Venturas...",
       R"(Win a hand of Blackjack before clearing the first story mission.)",
