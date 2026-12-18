@@ -49,6 +49,7 @@ void MenuExtender::Initialise(MenuExtenderData* block)
 
         // Allocate the new menu pages array and copy the previous data into it
         block->pItems = (CMenuItem*) ControllerBlockManager::GetInstance().Alloc(sizeof(CMenuItem) * max_pages);
+        memset(block->pItems, 0, sizeof(CMenuItem) * max_pages);
         injector::ReadMemoryRaw(0x8CE008, block->pItems, sizeof(CMenuItem) * block->nUsedItems, false);
         Patch(block->pItems);   // patch all references of aScreens
     }

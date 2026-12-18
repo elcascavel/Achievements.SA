@@ -107,12 +107,21 @@ jobs:
       - name: Compute next version
         id: version
         run: |
-          latest=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
-          if [ -z "$latest" ]; then
-            next="v0.1.0"
+          requested=$(git log -1 --format=%B | grep -oE '\bv[0-9]+\.[0-9]+\.[0-9]+\b' | head -1 || true)
+          if [ -n "$requested" ]; then
+            if git rev-parse -q --verify "refs/tags/$requested" >/dev/null; then
+              echo "Tag $requested already exists" >&2
+              exit 1
+            fi
+            next="$requested"
           else
-            IFS='.' read -r major minor patch <<< "${latest#v}"
-            next="v${major}.${minor}.$((patch + 1))"
+            latest=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+            if [ -z "$latest" ]; then
+              next="v0.1.0"
+            else
+              IFS='.' read -r major minor patch <<< "${latest#v}"
+              next="v${major}.${minor}.$((patch + 1))"
+            fi
           fi
           echo "tag=$next" >> "$GITHUB_OUTPUT"
 
