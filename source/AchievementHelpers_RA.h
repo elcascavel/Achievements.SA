@@ -54,7 +54,10 @@ static bool RacesTimed(int first, int last) {
 }
 
 static auto AirRace(int race, int maxSeconds) -> std::function<bool()> {
-    return [=] { return ScmGlobal(CPRACE_BEST_TIMES_0 + race) <= maxSeconds; };
+    return [=] {
+        const int time = ScmGlobal(CPRACE_BEST_TIMES_0 + race);
+        return time > 10 && time <= maxSeconds;
+    };
 }
 
 static auto Chiliad(int routeOpen) -> std::function<bool()> {
@@ -91,7 +94,7 @@ static auto StoredModel(std::initializer_list<int> models) -> std::function<bool
 }
 
 static bool IsPlaneModel(int model) {
-    static const int planes[] = { 460, 464, 476, 511, 512, 513, 519, 520, 539, 553, 577, 592, 593 };
+    static const int planes[] = { 460, 476, 511, 512, 513, 520, 593 };
     return std::find(std::begin(planes), std::end(planes), model) != std::end(planes);
 }
 
@@ -176,9 +179,28 @@ static constexpr Rect kDoherty[] = {
     { -2173.04f, -222.589f, -1794.92f,  265.243f },
 };
 
-static bool MovedFrom(const CVector& pos, float x, float y, float z, float dist) {
-    const float dx = pos.x - x, dy = pos.y - y, dz = pos.z - z;
-    return dx * dx + dy * dy + dz * dz > dist * dist;
+struct Box { float x1, y1, z1, x2, y2, z2; };
+
+static bool PlayerInBox(const Box& b) {
+    if (!FindPlayerPed()) return false;
+    const CVector pos = FindPlayerCoors();
+    return pos.x >= b.x1 && pos.x <= b.x2 && pos.y >= b.y1 && pos.y <= b.y2 && pos.z >= b.z1 && pos.z <= b.z2;
+}
+
+static auto StandOn(Box b, unsigned int holdMs) -> std::function<bool()> {
+    return [=, w = Watch{}]() mutable {
+        if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
+        CPlayerPed* p = FindPlayerPed();
+        bool inside = false;
+        if (p && !p->bInVehicle && p->bIsStanding) {
+            const CVector& pos = p->GetPosition();
+            inside = pos.x >= b.x1 && pos.x <= b.x2 && pos.y >= b.y1 && pos.y <= b.y2 && pos.z >= b.z1 && pos.z <= b.z2;
+        }
+        const unsigned int now = CTimer::m_snTimeInMilliseconds;
+        if (!inside || now < static_cast<unsigned int>(w.step)) { w.step = -1; return false; }
+        if (w.step < 0) w.step = static_cast<int>(now);
+        return now - static_cast<unsigned int>(w.step) >= holdMs;
+    };
 }
 
 static constexpr uintptr_t SHOP_BOUGHT_ADDR = 0xA972A0;
@@ -212,7 +234,7 @@ static const char* const kProLaps[] = {
     "convproblk", "convproblu", "convprogrn", "sneakerprored", "sneakerproblu", "sneakerprowht",
     "bask1prowht", "bask1problk", "boxingshoe", "stopwatch", "necksaints", "watchpro", "watchpro2",
     "glasses01dark", "glasses04dark", "capgang", "capgangback", "capgangside", "capgangover", "capgangup",
-    "boxingcap", "hockey", "helmet", "moto", "bikerhelmet",
+    "boxingcap", "hockey", "moto", "bikerhelmet",
 };
 
 static const char* const kSubUrban[] = {
@@ -278,11 +300,16 @@ static auto BeatTheCock(int selection, int prize) -> std::function<bool()> {
     };
 }
 
-static auto Dance(int trackA, int trackB, int minScore) -> std::function<bool()> {
-    return [=] {
+static auto Dance(int trackA, int trackB, int target) -> std::function<bool()> {
+    return [=, w = Watch{}]() mutable {
+        if (w.gen != s_resetGen) { w = Watch{}; w.gen = s_resetGen; }
         CRunningScript* s = FindScript("DANCE");
-        if (!s || s->m_aLocalVars[2].fParam <= 900.0f) return false;  // fParZ
+        if (!s || s->m_aLocalVars[2].fParam <= 900.0f) { w.step = -1; return false; }  // fParZ
         const int track = s->m_aLocalVars[4].iParam;  // iSoundTrack
-        return s->m_aLocalVars[6].iParam == 2 && (track == trackA || track == trackB) && ScmGlobal(DANCE_SCORE) >= minScore;  // iState
+        const int score = ScmGlobal(DANCE_SCORE);
+        const bool hit = (track == trackA || track == trackB) && w.step > 0 && w.step < target &&
+                         score >= target && score < target + 1500;
+        w.step = score;
+        return hit;
     };
 }
