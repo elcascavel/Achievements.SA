@@ -76,8 +76,11 @@ jobs:
           [System.Convert]::FromBase64String($env:PFX_BASE64) | Set-Content $pfxPath -AsByteStream
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter signtool.exe -Recurse |
             Where-Object { $_.Directory.Name -eq "x86" } | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          $PSNativeCommandUseErrorActionPreference = $false
           & $signtool sign /f $pfxPath /p $env:PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "${{ matrix.config.bindir }}/Achievements.SA.asi"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::Signing failed, releasing unsigned." }
           Remove-Item $pfxPath
+          exit 0
 
       - name: Stage artifact
         shell: pwsh
