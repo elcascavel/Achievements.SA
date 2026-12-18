@@ -136,6 +136,10 @@ static void DrawRows() {
 
         CFont::SetFontStyle(FONT_MENU);
         CFont::SetScale(SX(0.48f), SY(0.95f));
+        float titleW = CFont::GetStringWidth(kAch[idx].label, true);
+        float titleMaxW = SX(kListR) - textX;
+        if (titleW > titleMaxW)
+            CFont::SetScale(SX(0.48f) * titleMaxW / titleW, SY(0.95f));
         CFont::SetEdge(2);
         CFont::SetDropColor(CRGBA(0, 0, 0, 255));
         CFont::SetColor(sel == i   ? CRGBA(172, 203, 241, 255)
